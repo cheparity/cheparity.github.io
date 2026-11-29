@@ -6,7 +6,7 @@ set -euo pipefail
 # Ubuntu/Fedora take these general-purpose tools from the system repos.
 base_apps=(curl git jq tmux unzip)
 # Keep the macOS and Omarchy package lists; Linux mise names differ for two tools.
-dev_apps=(neovim tree-sitter-cli lazygit fzf ripgrep fd chezmoi go uv bun nvm difftastic)
+dev_apps=(neovim tree-sitter-cli lazygit fzf ripgrep fd chezmoi go uv bun difftastic)
 brew_dev_apps=(rust gh)
 mise_apps=(neovim tree-sitter lazygit fzf ripgrep fd chezmoi go uv bun difftastic rust github-cli)
 mac_apps=(p7zip)
@@ -44,7 +44,7 @@ fedora_deps() {
 
 install_linux_mise() {
     local tool missing=() installer
-    for tool in curl git ssh tar gzip xz unzip sha256sum fc-cache timeout install; do
+    for tool in curl git ssh tar gzip xz unzip sha256sum fc-cache timeout; do
         command -v "$tool" >/dev/null || missing+=("$tool")
     done
     if (( ${#missing[@]} )); then
@@ -66,26 +66,6 @@ install_linux_mise() {
     export MISE_HTTP_DOWNLOAD_TIMEOUT="${MISE_HTTP_DOWNLOAD_TIMEOUT:-3m}"
     mise -C "$HOME" use --global "${mise_apps[@]}"
 }
-
-# nvm is a shell function, not a mise tool. Keep it without editing shell profiles.
-install_linux_nvm() (
-    local dir="${NVM_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/nvm}" tmp
-    local version=v0.41.0 sha=532560c9ecc6ef484279fcc1c600e9346537bc7913b891ffd0ec0caca5072694
-    if [[ -s "$dir/nvm.sh" || -s "$HOME/.nvm/nvm.sh" ]]; then return; fi
-    # Use nvm's usual default when XDG_CONFIG_HOME is unset.
-    if [[ -z "${NVM_DIR:-}" && -z "${XDG_CONFIG_HOME:-}" ]]; then dir="$HOME/.nvm"; fi
-    tmp=$(mktemp -d)
-    trap 'rm -rf -- "$tmp"' EXIT
-    printf '%s\n' 'Downloading nvm from its upstream release...'
-    curl -fsSL --connect-timeout 8 --max-time 60 "https://codeload.github.com/nvm-sh/nvm/tar.gz/refs/tags/$version" -o "$tmp/nvm.tar.gz"
-    printf '%s  %s\n' "$sha" "$tmp/nvm.tar.gz" | sha256sum -c --status || die 'Checksum mismatch: nvm'
-    tar -xzf "$tmp/nvm.tar.gz" -C "$tmp" --strip-components=1 \
-        "nvm-${version#v}/nvm.sh" "nvm-${version#v}/nvm-exec" "nvm-${version#v}/bash_completion"
-    mkdir -p -- "$dir"
-    install -m 755 "$tmp/nvm-exec" "$dir/nvm-exec"
-    install -m 644 "$tmp/bash_completion" "$dir/bash_completion"
-    install -m 644 "$tmp/nvm.sh" "$dir/nvm.sh"
-)
 
 # Keep the same checksummed Nerd Fonts from the NJU mirror.
 install_linux_fonts() (
@@ -191,7 +171,6 @@ main() {
             esac
             if [[ "$dotfiles_transport" == ssh ]]; then
                 install_linux_mise
-                install_linux_nvm
                 install_linux_fonts
                 chezmoi_cmd=(mise -C "$HOME" exec -- chezmoi)
             fi
