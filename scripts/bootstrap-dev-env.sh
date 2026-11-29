@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run as a regular user: bash scripts/bootstrap-dev-env.sh
-# Installs packages, then pulls and applies dotfiles. On Linux, use a forwarded SSH agent.
+# Installs packages, then pulls and applies dotfiles. On Ubuntu/Fedora, use a forwarded SSH agent.
 set -euo pipefail
 
 # Ubuntu/Fedora take these general-purpose tools from the system repos.
@@ -114,7 +114,7 @@ sync_dotfiles() {
     local https=https://github.com/cheparity/dotfiles.git
     local ssh=git@github.com:cheparity/dotfiles.git
     local repo="$ssh" source_dir origin
-    if [[ "$1" == Darwin ]]; then
+    if [[ "$1" == https ]]; then
         if ! gh auth status --hostname github.com >/dev/null 2>&1; then
             [[ -t 0 ]] || die 'Run from a terminal to log in to GitHub.'
             gh auth login --hostname github.com --git-protocol https --web
@@ -140,7 +140,7 @@ sync_dotfiles() {
 }
 
 main() {
-    local kernel use_brew=1
+    local kernel use_brew=1 dotfiles_transport=https
     kernel=$(uname -s)
     case "$kernel" in
         Darwin) command -v brew >/dev/null || die 'Install Homebrew and add brew to PATH first.' ;;
@@ -148,8 +148,8 @@ main() {
             local ID=unknown VERSION_CODENAME=
             [[ ! -r /etc/os-release ]] || . /etc/os-release
             case "$ID" in
-                ubuntu) ubuntu_deps; linux_brew ;;
-                fedora) fedora_deps; linux_brew ;;
+                ubuntu) ubuntu_deps; linux_brew; dotfiles_transport=ssh ;;
+                fedora) fedora_deps; linux_brew; dotfiles_transport=ssh ;;
                 arch|omarchy) install_omarchy; use_brew=0 ;;
                 *) die "Unsupported Linux distribution: $ID" ;;
             esac
@@ -162,9 +162,9 @@ main() {
     fi
     # Keep interactive prompts working even when this script is piped to bash.
     if { true </dev/tty; } 2>/dev/null; then
-        sync_dotfiles "$kernel" </dev/tty
+        sync_dotfiles "$dotfiles_transport" </dev/tty
     else
-        sync_dotfiles "$kernel" </dev/null
+        sync_dotfiles "$dotfiles_transport" </dev/null
     fi
 }
 
