@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Run as a regular user: bash scripts/bootstrap-dev-env.sh
-# Installs packages only; shell setup, GitHub login and dotfiles are manual.
+# Installs packages, then pulls and applies dotfiles. On Linux, use a forwarded SSH agent.
 set -euo pipefail
 
 # Ubuntu/Fedora take these general-purpose tools from the system repos.
 base_apps=(curl git jq tmux unzip)
 # Editors, workflow tools and language toolchains use the same Brewfile.
-dev_apps=(neovim tree-sitter-cli lazygit fzf ripgrep fd chezmoi go uv bun nvm)
+dev_apps=(neovim tree-sitter-cli lazygit fzf ripgrep fd chezmoi go uv bun nvm difftastic)
 brew_dev_apps=(rust gh)
 mac_apps=(p7zip)
 fonts=(font-jetbrains-mono-nerd-font font-iosevka-nerd-font)
@@ -110,8 +110,37 @@ install_omarchy() {
     omarchy pkg add "${packages[@]}"
 }
 
+sync_dotfiles() {
+    local https=https://github.com/cheparity/dotfiles.git
+    local ssh=git@github.com:cheparity/dotfiles.git
+    local repo="$ssh" source_dir origin
+    if [[ "$1" == Darwin ]]; then
+        if ! gh auth status --hostname github.com >/dev/null 2>&1; then
+            [[ -t 0 ]] || die 'Run from a terminal to log in to GitHub.'
+            gh auth login --hostname github.com --git-protocol https --web
+        fi
+        gh auth setup-git --hostname github.com
+        repo="$https"
+    fi
+
+    source_dir=$(chezmoi source-path)
+    if [[ ! -e "$source_dir/.git" ]]; then
+        chezmoi init --apply "$repo"
+        return
+    fi
+
+    origin=$(git -C "$source_dir" config --get remote.origin.url) || die 'The chezmoi checkout has no origin.'
+    case "${origin%.git}" in
+        "${https%.git}"|"${ssh%.git}"|ssh://git@github.com/cheparity/dotfiles) ;;
+        *) die 'The existing chezmoi checkout is not cheparity/dotfiles; leaving it unchanged.' ;;
+    esac
+    # Use this run's transport without changing the existing checkout's remote.
+    git -C "$source_dir" -c "url.$repo.insteadOf=$origin" pull --ff-only --no-autostash origin
+    chezmoi apply
+}
+
 main() {
-    local kernel
+    local kernel use_brew=1
     kernel=$(uname -s)
     case "$kernel" in
         Darwin) command -v brew >/dev/null || die 'Install Homebrew and add brew to PATH first.' ;;
@@ -119,17 +148,24 @@ main() {
             local ID=unknown VERSION_CODENAME=
             [[ ! -r /etc/os-release ]] || . /etc/os-release
             case "$ID" in
-                ubuntu) ubuntu_deps ;;
-                fedora) fedora_deps ;;
-                arch|omarchy) install_omarchy; return ;;
+                ubuntu) ubuntu_deps; linux_brew ;;
+                fedora) fedora_deps; linux_brew ;;
+                arch|omarchy) install_omarchy; use_brew=0 ;;
                 *) die "Unsupported Linux distribution: $ID" ;;
             esac
-            linux_brew
             ;;
         *) die "Unsupported operating system: $kernel" ;;
     esac
-    brewfile | brew bundle install --file=- --no-upgrade
-    if [[ "$kernel" == Linux ]]; then install_linux_fonts; fi
+    if [[ "$use_brew" == 1 ]]; then
+        brewfile | brew bundle install --file=- --no-upgrade
+        if [[ "$kernel" == Linux ]]; then install_linux_fonts; fi
+    fi
+    # Keep interactive prompts working even when this script is piped to bash.
+    if { true </dev/tty; } 2>/dev/null; then
+        sync_dotfiles "$kernel" </dev/tty
+    else
+        sync_dotfiles "$kernel" </dev/null
+    fi
 }
 
 main
