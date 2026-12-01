@@ -4,7 +4,7 @@
 set -euo pipefail
 
 # Ubuntu/Fedora take these general-purpose tools from the system repos.
-base_apps=(curl git jq tmux unzip mosh)
+base_apps=(curl git jq tmux unzip imagemagick)
 # Keep the macOS and Omarchy package lists; Linux mise names differ for two tools.
 dev_apps=(neovim tree-sitter-cli lazygit fzf ripgrep fd chezmoi go uv bun difftastic)
 brew_dev_apps=(rust gh)
@@ -39,29 +39,30 @@ fedora_deps() {
         --setopt="fedora.baseurl=$base"'/releases/$releasever/Everything/$basearch/os/' \
         --setopt="updates.baseurl=$base"'/updates/$releasever/Everything/$basearch/' \
         --setopt=fedora.gpgcheck=1 --setopt=updates.gpgcheck=1 \
-        install gcc gcc-c++ make patch diffutils findutils procps-ng file ca-certificates fontconfig openssh-clients tar gzip xz 7zip "${base_apps[@]}"
+        install gcc gcc-c++ make patch diffutils findutils procps-ng file ca-certificates fontconfig openssh-clients tar gzip xz 7zip "${base_apps[@]/#imagemagick/ImageMagick}"
 }
 
 # Other Linux distributions keep their configured repositories.
-install_linux_mosh() {
-    if command -v mosh >/dev/null && command -v mosh-server >/dev/null; then
+install_other_linux_imagemagick() {
+    if command -v magick >/dev/null ||
+        { command -v convert >/dev/null && command -v identify >/dev/null; }; then
         return
     fi
     if command -v apt-get >/dev/null; then
         sudo apt-get update
-        sudo apt-get install -y mosh
+        sudo apt-get install -y imagemagick
     elif command -v dnf >/dev/null; then
-        sudo dnf install -y mosh
+        sudo dnf install -y ImageMagick
     elif command -v yum >/dev/null; then
-        sudo yum install -y mosh
+        sudo yum install -y ImageMagick
     elif command -v pacman >/dev/null; then
-        sudo pacman -S --needed --noconfirm mosh
+        sudo pacman -S --needed --noconfirm imagemagick
     elif command -v zypper >/dev/null; then
-        sudo zypper --non-interactive install mosh
+        sudo zypper --non-interactive install ImageMagick
     elif command -v apk >/dev/null; then
-        sudo apk add mosh
+        sudo apk add imagemagick
     else
-        die 'Install mosh (including mosh-server) with your system package manager first.'
+        die 'Install ImageMagick with your system package manager first.'
     fi
 }
 
@@ -191,12 +192,12 @@ main() {
                 omarchy) install_omarchy ;;
                 arch)
                     if command -v omarchy >/dev/null; then install_omarchy
-                    else install_linux_mosh; dotfiles_transport=ssh
+                    else install_other_linux_imagemagick; dotfiles_transport=ssh
                     fi
                     ;;
                 ubuntu) ubuntu_deps; dotfiles_transport=ssh ;;
                 fedora) fedora_deps; dotfiles_transport=ssh ;;
-                *) install_linux_mosh; dotfiles_transport=ssh ;;
+                *) install_other_linux_imagemagick; dotfiles_transport=ssh ;;
             esac
             if [[ "$dotfiles_transport" == ssh ]]; then
                 install_linux_mise
