@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run as a regular user: bash scripts/bootstrap-dev-env.sh
-# Installs packages, then pulls and applies dotfiles. On Linux other than Omarchy, use a forwarded SSH agent.
+# Installs packages, applies dotfiles, then updates the tldr cache. On Linux other than Omarchy, use a forwarded SSH agent.
 set -euo pipefail
 
 # Ubuntu/Fedora take these general-purpose tools from the system repos.
@@ -8,7 +8,7 @@ base_apps=(curl git jq tmux unzip mosh)
 # Keep the macOS and Omarchy package lists; Linux mise names differ for two tools.
 dev_apps=(neovim tree-sitter-cli lazygit fzf ripgrep fd chezmoi go uv bun difftastic)
 brew_dev_apps=(rust gh)
-mise_apps=(neovim tree-sitter lazygit fzf ripgrep fd chezmoi go uv bun difftastic rust github-cli)
+mise_apps=(neovim tree-sitter lazygit fzf ripgrep fd chezmoi go uv bun difftastic rust github-cli tealdeer)
 mac_apps=(p7zip)
 fonts=(font-jetbrains-mono-nerd-font font-iosevka-nerd-font)
 omarchy_apps=(github-cli 7zip ttf-jetbrains-mono-nerd ttf-iosevka-nerd)
@@ -118,6 +118,9 @@ FONT_SHA256
 brewfile() {
     printf 'brew "%s"\n' "${dev_apps[@]}" "${brew_dev_apps[@]}"
     printf 'brew "%s" if OS.mac?\n' "${base_apps[@]}" "${mac_apps[@]}"
+    if ! command -v tldr >/dev/null; then
+        printf 'brew "tealdeer" if OS.mac?\n'
+    fi
     printf 'cask "%s" if OS.mac?\n' "${fonts[@]}"
 }
 
@@ -134,6 +137,9 @@ install_omarchy() {
     local packages=("${base_apps[@]}" "${dev_apps[@]}" "${omarchy_apps[@]}")
     if ! command -v cargo >/dev/null && ! pacman -Q rustup >/dev/null 2>&1; then
         packages+=(rust)
+    fi
+    if ! command -v tldr >/dev/null; then
+        packages+=(tealdeer)
     fi
     omarchy pkg add "${packages[@]}"
 }
@@ -171,7 +177,7 @@ sync_dotfiles() {
 
 main() {
     local kernel dotfiles_transport=https
-    local chezmoi_cmd=(chezmoi)
+    local chezmoi_cmd=(chezmoi) tldr_cmd=(tldr)
     kernel=$(uname -s)
     case "$kernel" in
         Darwin)
@@ -196,6 +202,8 @@ main() {
                 install_linux_mise
                 install_linux_fonts
                 chezmoi_cmd=(mise -C "$HOME" exec -- chezmoi)
+                tldr_cmd=(mise -C "$HOME" exec -- tldr)
+                printf '%s\n' 'If your shell does not already activate mise, see https://mise.jdx.dev/quickstart.html'
             fi
             ;;
         *) die "Unsupported operating system: $kernel" ;;
@@ -206,9 +214,7 @@ main() {
     else
         sync_dotfiles "$dotfiles_transport" "${chezmoi_cmd[@]}" </dev/null
     fi
-    if [[ "$dotfiles_transport" == ssh ]]; then
-        printf '%s\n' 'If your shell does not already activate mise, see https://mise.jdx.dev/quickstart.html'
-    fi
+    "${tldr_cmd[@]}" --update || die 'Could not update the tldr cache. Retry with tldr --update once network access is available.'
 }
 
 main
