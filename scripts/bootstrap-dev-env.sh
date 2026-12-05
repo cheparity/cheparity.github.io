@@ -3,8 +3,8 @@
 # Installs packages, applies dotfiles, then updates the tldr cache. On Linux other than Omarchy, use a forwarded SSH agent.
 set -euo pipefail
 
-# Ubuntu/Fedora take these general-purpose tools from the system repos.
-base_apps=(curl git jq tmux unzip imagemagick)
+# Install these general-purpose tools with the native package manager.
+base_apps=(curl git jq tmux unzip imagemagick tree)
 # Keep the macOS and Omarchy package lists; Linux mise names differ for two tools.
 dev_apps=(neovim tree-sitter-cli lazygit fzf ripgrep fd chezmoi go uv bun difftastic)
 brew_dev_apps=(rust gh)
@@ -43,26 +43,32 @@ fedora_deps() {
 }
 
 # Other Linux distributions keep their configured repositories.
-install_other_linux_imagemagick() {
-    if command -v magick >/dev/null ||
-        { command -v convert >/dev/null && command -v identify >/dev/null; }; then
-        return
+install_other_linux_system_tools() {
+    local packages=()
+    if ! command -v magick >/dev/null &&
+        ! { command -v convert >/dev/null && command -v identify >/dev/null; }; then
+        packages+=(imagemagick)
     fi
+    if ! command -v tree >/dev/null; then
+        packages+=(tree)
+    fi
+    (( ${#packages[@]} )) || return 0
+
     if command -v apt-get >/dev/null; then
         sudo apt-get update
-        sudo apt-get install -y imagemagick
+        sudo apt-get install -y "${packages[@]}"
     elif command -v dnf >/dev/null; then
-        sudo dnf install -y ImageMagick
+        sudo dnf install -y "${packages[@]/#imagemagick/ImageMagick}"
     elif command -v yum >/dev/null; then
-        sudo yum install -y ImageMagick
+        sudo yum install -y "${packages[@]/#imagemagick/ImageMagick}"
     elif command -v pacman >/dev/null; then
-        sudo pacman -S --needed --noconfirm imagemagick
+        sudo pacman -S --needed --noconfirm "${packages[@]}"
     elif command -v zypper >/dev/null; then
-        sudo zypper --non-interactive install ImageMagick
+        sudo zypper --non-interactive install "${packages[@]/#imagemagick/ImageMagick}"
     elif command -v apk >/dev/null; then
-        sudo apk add imagemagick
+        sudo apk add "${packages[@]}"
     else
-        die 'Install ImageMagick with your system package manager first.'
+        die "Install these tools with your system package manager first: ${packages[*]}"
     fi
 }
 
@@ -192,12 +198,12 @@ main() {
                 omarchy) install_omarchy ;;
                 arch)
                     if command -v omarchy >/dev/null; then install_omarchy
-                    else install_other_linux_imagemagick; dotfiles_transport=ssh
+                    else install_other_linux_system_tools; dotfiles_transport=ssh
                     fi
                     ;;
                 ubuntu) ubuntu_deps; dotfiles_transport=ssh ;;
                 fedora) fedora_deps; dotfiles_transport=ssh ;;
-                *) install_other_linux_imagemagick; dotfiles_transport=ssh ;;
+                *) install_other_linux_system_tools; dotfiles_transport=ssh ;;
             esac
             if [[ "$dotfiles_transport" == ssh ]]; then
                 install_linux_mise
